@@ -1,5 +1,6 @@
 // Netlify Serverless Function: 브라우저에 API 키를 노출하지 않고 Gemini 회화 변환 수행
-// Google AI Studio 키(AIza...)와 Vertex AI Express Mode 키(AQ....)를 모두 자동 지원합니다.
+// 최신 Google AI Studio 키(AQ.... 및 AIza...)를 x-goog-api-key 헤더로 호출하며,
+// 사용 가능한 최신 Flash 모델을 자동으로 탐색해 404 오류를 방지합니다.
 
 const VALID_CATEGORIES = [
   '인사/일상',
@@ -17,23 +18,14 @@ const JSON_HEADERS = {
   'Cache-Control': 'no-store'
 };
 
+let cachedWorkingModel = null;
+
 function sanitizeCategory(cat) {
   return VALID_CATEGORIES.includes(cat) ? cat : '인사/일상';
 }
 
-function buildEndpoint(apiKey, model) {
-  const m = encodeURIComponent(model);
-  const k = encodeURIComponent(apiKey);
-  if (apiKey.startsWith('AQ.')) {
-    return `https://aiplatform.googleapis.com/v1/publishers/google/models/${m}:generateContent?key=${k}`;
-  }
-  return `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${k}`;
-}
-
-async function callGemini(koreanText, apiKey, model) {
-  const endpoint = buildEndpoint(apiKey, model);
-
-  const prompt = `당신은 한국의 어머니(초급~중급 성인 학습자)를 따뜻하고 쉽게 가르치는 영어 회화 선생님입니다.
+function buildPrompt(koreanText) {
+  return `당신은 한국의 어머니(초급~중급 성인 학습자)를 따뜻하고 쉽게 가르치는 영어 회화 선생님입니다.
 사용자가 한국어로 말한 아래 문장을 원어민이 실제 일상 회화에서 가장 자연스럽게 쓰는 영어 문장으로 바꿔 주세요.
 어렵고 딱딱한 번역투 대신, 입에 잘 붙는 실전 구어체로 작성해 주세요.
 
@@ -52,12 +44,49 @@ async function callGemini(koreanText, apiKey, model) {
   ],
   "category": "다음 중 정확히 하나 선택: 인사/일상, 여행/공항, 식당/카페, 쇼핑/결제, 길찾기/교통, 병원/도움, 가족/대화, 기타"
 }`;
+}
+
+async function discoverAvailableModels(apiKey) {
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
+    method: 'GET',
+    headers: { 'x-goog-api-key': apiKey }
+  });
+  if (!res.ok) return [];
+  const data = await res.json();
+  const models = Array.isArray(data.models) ? data.models : [];
+  const names = models
+    .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+    .map((m) => String(m.name || '').replace(/^models\//, ''))
+    .filter((name) => name.includes('gemini') && !name.includes('embedding') && !name.includes('tts') && !name.includes('image'));
+
+  names.sort((a, b) => {
+    const score = (n) => {
+      let s = 0;
+      if (n.includes('flash')) s += 20;
+      if (n.includes('lite')) s += 5;
+      if (n.includes('latest')) s += 8;
+      if (n.includes('2.5')) s += 10;
+      if (n.includes('3')) s += 12;
+      if (n.includes('exp') || n.includes('thinking')) s -= 6;
+      return s;
+    };
+    return score(b) - score(a);
+  });
+  return names;
+}
+
+async function callGemini(koreanText, apiKey, model) {
+  const cleanModel = String(model).replace(/^models\//, '');
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
 
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey
+    },
     body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      contents: [{ role: 'user', parts: [{ text: buildPrompt(koreanText) }] }],
       generationConfig: {
         temperature: 0.4,
         responseMimeType: 'application/json'
@@ -98,7 +127,7 @@ async function callGemini(koreanText, apiKey, model) {
 
 export async function handler(event) {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  const defaultModel = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+  const envModel = (process.env.GEMINI_MODEL || '').trim();
 
   if (event.httpMethod === 'GET') {
     return {
@@ -144,34 +173,61 @@ export async function handler(event) {
     };
   }
 
-  const primaryModel = body.model || defaultModel;
-  const candidateModels = [...new Set([primaryModel, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'])];
+  const initialCandidates = [
+    cachedWorkingModel,
+    envModel,
+    body.model,
+    'gemini-2.5-flash',
+    'gemini-flash-latest',
+    'gemini-2.5-flash-lite'
+  ].filter(Boolean);
 
+  const tried = new Set();
   let lastErr = null;
-  for (const model of candidateModels) {
-    try {
-      const result = await callGemini(koreanText, apiKey, model);
+
+  const tryList = async (list) => {
+    for (const model of list) {
+      if (tried.has(model)) continue;
+      tried.add(model);
+      try {
+        const result = await callGemini(koreanText, apiKey, model);
+        cachedWorkingModel = model;
+        return result;
+      } catch (err) {
+        lastErr = err;
+        if (err.status === 401 || err.status === 403) {
+          throw err;
+        }
+      }
+    }
+    return null;
+  };
+
+  try {
+    let result = await tryList(initialCandidates);
+    if (!result) {
+      const discovered = await discoverAvailableModels(apiKey);
+      result = await tryList(discovered.slice(0, 5));
+    }
+
+    if (result) {
       return {
         statusCode: 200,
         headers: JSON_HEADERS,
         body: JSON.stringify(result)
       };
-    } catch (err) {
-      lastErr = err;
-      if (err.status === 401 || err.status === 403) {
-        break;
-      }
     }
+  } catch (err) {
+    lastErr = err;
   }
 
+  const status = lastErr?.status || 500;
+  const detail = (lastErr?.message || '').slice(0, 180);
   return {
-    statusCode: lastErr?.status || 500,
+    statusCode: status,
     headers: JSON_HEADERS,
     body: JSON.stringify({
-      error:
-        lastErr?.status === 401 || lastErr?.status === 403
-          ? 'API 키 권한을 확인해 주세요.'
-          : `AI 변환 오류 (${lastErr?.status || 500}): 잠시 후 다시 시도해 주세요.`
+      error: `AI 연결 오류 (${status})${detail ? ': ' + detail : ''}`
     })
   };
 }
