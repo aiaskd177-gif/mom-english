@@ -1613,6 +1613,49 @@ button {
   text-align: center;
 }
 
+.tts-loading-pill {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  z-index: 130;
+  background: var(--primary);
+  color: #fff;
+  padding: 12px 20px;
+  border-radius: 999px;
+  font-size: 0.94rem;
+  font-weight: 700;
+  box-shadow: 0 10px 26px rgba(31, 78, 95, 0.35);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 28px);
+  white-space: nowrap;
+}
+
+.spinner-sm,
+.btn-spinner {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border: 2.5px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+.btn-outline .btn-spinner,
+.btn-tts-slow .btn-spinner {
+  border-color: rgba(31, 78, 95, 0.25);
+  border-top-color: var(--primary);
+}
+
+.btn:disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
 /* ==================== 반응형 (태블릿/PC) ==================== */
 @media (min-width: 720px) {
   #app-shell {
