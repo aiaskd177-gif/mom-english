@@ -1,8 +1,6 @@
-// Netlify Serverless Function: 브라우저에 API 키를 노출하지 않고 Gemini 회화 변환 수행
-// 3중 무중단 안전망:
-// 1) 활성 Gemini 모델 순차 폴백 (503/429 시 즉시 다음 모델 전환)
-// 2) 예비 Google Gemma 모델 자동 전환 (같은 API 키 사용, 혼잡 적음)
-// 3) 모든 AI 일시 과부하 시 무료 번역 자동 폴백 (어머니 화면에 503 에러가 뜨지 않게 보장)
+// Netlify Serverless Function: 브라우저에 API 키를 노출하지 않고 고품질 AI 영어 회화 변환 수행
+// 서로 다른 계열의 고품질 AI 모델(Gemini Flash / Flash-Lite / Pro / Gemma 3)을
+// 라운드별 병렬 경주(Promise.any)로 호출해, 한 모델이 503 혼잡이어도 2~4초 안에 고품질 응답을 반환합니다.
 
 const VALID_CATEGORIES = [
   '인사/일상',
@@ -20,9 +18,8 @@ const JSON_HEADERS = {
   'Cache-Control': 'no-store'
 };
 
-let cachedModelList = null;
-let cachedListTime = 0;
-let cachedWorkingModel = null;
+let cachedModelPool = null;
+let cachedPoolTime = 0;
 
 function sanitizeCategory(cat) {
   return VALID_CATEGORIES.includes(cat) ? cat : '인사/일상';
@@ -62,9 +59,9 @@ function extractJsonObject(rawText) {
   return JSON.parse(jsonSlice);
 }
 
-async function discoverAvailableModels(apiKey) {
-  if (cachedModelList && Date.now() - cachedListTime < 10 * 60 * 1000) {
-    return cachedModelList;
+async function discoverModelPool(apiKey) {
+  if (cachedModelPool && Date.now() - cachedPoolTime < 10 * 60 * 1000) {
+    return cachedModelPool;
   }
 
   const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
@@ -86,44 +83,45 @@ async function discoverAvailableModels(apiKey) {
         !name.includes('tts') &&
         !name.includes('image') &&
         !name.includes('robotics') &&
-        !name.includes('computer-use')
+        !name.includes('computer-use') &&
+        !name.includes('thinking') &&
+        !name.includes('deep')
     );
 
-  names.sort((a, b) => {
-    const score = (n) => {
-      let s = 0;
-      if (n.includes('gemini')) s += 40;
-      if (n.includes('flash') && !n.includes('lite')) s += 30;
-      else if (n.includes('flash-lite')) s += 24;
-      else if (n.includes('pro')) s += 15;
-      else if (n.includes('gemma-3-27b')) s += 12;
-      else if (n.includes('gemma-3-12b')) s += 10;
-      if (!n.includes('preview') && !n.includes('exp')) s += 8;
-      if (n.includes('latest')) s += 6;
-      if (n.includes('thinking') || n.includes('deep')) s -= 15;
-      return s;
-    };
-    return score(b) - score(a);
-  });
+  const sortByQuality = (arr) =>
+    [...arr].sort((a, b) => {
+      const score = (n) => {
+        let s = 0;
+        if (!n.includes('preview') && !n.includes('exp')) s += 10;
+        if (n.includes('latest')) s += 8;
+        if (n.includes('27b')) s += 10;
+        else if (n.includes('12b')) s += 6;
+        return s;
+      };
+      return score(b) - score(a);
+    });
 
-  const geminiNonLite = names.filter((n) => n.includes('gemini') && !n.includes('lite'));
-  const geminiLite = names.filter((n) => n.includes('gemini') && n.includes('lite'));
-  const gemma = names.filter((n) => n.includes('gemma'));
+  // 서로 다른 백엔드 풀(Flash / Flash-Lite / Pro / Gemma 3)로 분류해 병렬 라운드에 고르게 배치
+  const flash = sortByQuality(names.filter((n) => n.includes('gemini') && n.includes('flash') && !n.includes('lite')));
+  const lite = sortByQuality(names.filter((n) => n.includes('gemini') && n.includes('lite')));
+  const pro = sortByQuality(names.filter((n) => n.includes('gemini') && n.includes('pro')));
+  const gemma = sortByQuality(names.filter((n) => n.includes('gemma-3')));
 
-  const mixed = [];
-  const maxLen = Math.max(geminiNonLite.length, geminiLite.length);
+  const pool = [];
+  const buckets = [flash, lite, gemma, pro];
+  const maxLen = Math.max(...buckets.map((b) => b.length), 0);
   for (let i = 0; i < maxLen; i++) {
-    if (geminiNonLite[i]) mixed.push(geminiNonLite[i]);
-    if (geminiLite[i]) mixed.push(geminiLite[i]);
+    for (const bucket of buckets) {
+      if (bucket[i]) pool.push(bucket[i]);
+    }
   }
-  mixed.push(...gemma);
 
-  cachedModelList = mixed;
-  cachedListTime = Date.now();
-  return mixed;
+  cachedModelPool = [...new Set(pool)];
+  cachedPoolTime = Date.now();
+  return cachedModelPool;
 }
 
-async function callModel(koreanText, apiKey, model) {
+async function callModel(koreanText, apiKey, model, parentSignal, timeoutMs = 9000) {
   const cleanModel = String(model).replace(/^models\//, '');
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
 
@@ -131,77 +129,88 @@ async function callModel(koreanText, apiKey, model) {
     temperature: 0.35,
     maxOutputTokens: 700
   };
-  // Gemma 모델은 responseMimeType: application/json을 지원하지 않을 수 있어 Gemini에만 설정
   if (cleanModel.includes('gemini')) {
     generationConfig.responseMimeType = 'application/json';
   }
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey
-    },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: buildPrompt(koreanText) }] }],
-      generationConfig
-    }),
-    signal: AbortSignal.timeout(6500)
-  });
-
-  if (!response.ok) {
-    let detail = '';
-    try {
-      const err = await response.json();
-      detail = err?.error?.message || '';
-    } catch {
-      // ignore
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('TIMEOUT')), timeoutMs);
+  const onParentAbort = () => controller.abort(new Error('ABORTED'));
+  if (parentSignal) {
+    if (parentSignal.aborted) {
+      clearTimeout(timer);
+      throw new Error('ABORTED');
     }
-    const error = new Error(detail || `HTTP ${response.status}`);
-    error.status = response.status;
-    throw error;
+    parentSignal.addEventListener('abort', onParentAbort, { once: true });
   }
 
-  const data = await response.json();
-  const parts = data?.candidates?.[0]?.content?.parts || [];
-  const textPart = [...parts].reverse().find((p) => typeof p.text === 'string' && !p.thought) || parts[0];
-  const parsed = extractJsonObject(textPart?.text || '');
-  if (!parsed || !parsed.english) {
-    throw new Error('Empty english response');
-  }
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey
+      },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: buildPrompt(koreanText) }] }],
+        generationConfig
+      }),
+      signal: controller.signal
+    });
 
-  return {
-    korean: koreanText,
-    english: String(parsed.english || '').trim(),
-    ipa: String(parsed.ipa || '').trim(),
-    phonetic: String(parsed.phonetic || '').trim(),
-    literalMeaning: String(parsed.literalMeaning || '').trim(),
-    keyWords: Array.isArray(parsed.keyWords) ? parsed.keyWords.slice(0, 4) : [],
-    alternatives: Array.isArray(parsed.alternatives) ? parsed.alternatives.slice(0, 2) : [],
-    category: sanitizeCategory(parsed.category),
-    engine: cleanModel.includes('gemma') ? 'Google AI (예비)' : 'Gemini AI'
-  };
+    if (!response.ok) {
+      let detail = '';
+      try {
+        const err = await response.json();
+        detail = err?.error?.message || '';
+      } catch {
+        // ignore
+      }
+      const error = new Error(detail || `HTTP ${response.status}`);
+      error.status = response.status;
+      error.model = cleanModel;
+      throw error;
+    }
+
+    const data = await response.json();
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const textPart = [...parts].reverse().find((p) => typeof p.text === 'string' && !p.thought) || parts[0];
+    const parsed = extractJsonObject(textPart?.text || '');
+    if (!parsed || !parsed.english) {
+      const err = new Error('Empty english response');
+      err.model = cleanModel;
+      throw err;
+    }
+
+    return {
+      korean: koreanText,
+      english: String(parsed.english || '').trim(),
+      ipa: String(parsed.ipa || '').trim(),
+      phonetic: String(parsed.phonetic || '').trim(),
+      literalMeaning: String(parsed.literalMeaning || '').trim(),
+      keyWords: Array.isArray(parsed.keyWords) ? parsed.keyWords.slice(0, 4) : [],
+      alternatives: Array.isArray(parsed.alternatives) ? parsed.alternatives.slice(0, 2) : [],
+      category: sanitizeCategory(parsed.category),
+      engine: cleanModel.includes('gemma') ? 'Google AI' : 'Gemini AI'
+    };
+  } finally {
+    clearTimeout(timer);
+    if (parentSignal) parentSignal.removeEventListener('abort', onParentAbort);
+  }
 }
 
-async function fallbackFreeTranslate(koreanText) {
-  const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(koreanText)}&langpair=ko|en`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
-  if (!res.ok) throw new Error(`Fallback HTTP ${res.status}`);
-  const json = await res.json();
-  const translated = String(json?.responseData?.translatedText || '').trim();
-  if (!translated) throw new Error('Empty fallback translation');
-
-  return {
-    korean: koreanText,
-    english: translated,
-    ipa: '',
-    phonetic: '지금 AI 서버가 잠시 혼잡해 기본 번역으로 먼저 보여드렸어요. 원어민 발음 듣기와 저장은 그대로 이용하실 수 있어요.',
-    literalMeaning: '잠시 뒤 다시 변환 버튼을 누르시면 더 풍부한 회화 설명과 비슷한 표현도 함께 받으실 수 있어요.',
-    keyWords: [],
-    alternatives: [],
-    category: '인사/일상',
-    engine: '기본 번역 (AI 혼잡 자동 전환)'
-  };
+async function raceModels(koreanText, apiKey, models, timeoutMs = 9000) {
+  if (!models.length) {
+    throw new Error('No models to race');
+  }
+  const raceController = new AbortController();
+  const tasks = models.map((m) =>
+    callModel(koreanText, apiKey, m, raceController.signal, timeoutMs).then((res) => {
+      raceController.abort(); // 1등 응답 도착 즉시 나머지 요청 취소
+      return res;
+    })
+  );
+  return await Promise.any(tasks);
 }
 
 export async function handler(event) {
@@ -252,54 +261,47 @@ export async function handler(event) {
     };
   }
 
-  const startTime = Date.now();
-  const discovered = await discoverAvailableModels(apiKey);
-  const candidates = [...new Set([cachedWorkingModel, envModel, ...discovered].filter(Boolean))].slice(0, 8);
+  const pool = await discoverModelPool(apiKey);
+  const allCandidates = [...new Set([envModel, ...pool].filter(Boolean))];
 
-  const logs = [];
-  let lastErr = null;
+  // 1라운드: 서로 다른 계열 상위 3개 모델 동시 경주 (예: Flash + Flash-Lite + Gemma 3)
+  const round1 = allCandidates.slice(0, 3);
+  // 2라운드: 예비 상위 3개 모델 동시 경주
+  const round2 = allCandidates.slice(3, 6);
 
-  for (const model of candidates) {
-    if (Date.now() - startTime > 20000) break;
+  const errorSummary = [];
+
+  for (const [idx, group] of [round1, round2].entries()) {
+    if (!group.length) continue;
     try {
-      const result = await callModel(koreanText, apiKey, model);
-      cachedWorkingModel = model;
+      const result = await raceModels(koreanText, apiKey, group, idx === 0 ? 9500 : 10500);
       return {
         statusCode: 200,
         headers: JSON_HEADERS,
         body: JSON.stringify(result)
       };
-    } catch (err) {
-      lastErr = err;
-      const code = err.name === 'TimeoutError' ? 'TIMEOUT' : (err.status || err.name);
-      logs.push(`${model}:${code}`);
-      console.error(`[translate] ${model} failed:`, code, err.message);
-      if (err.status === 401 || err.status === 403) {
-        break;
+    } catch (aggErr) {
+      const errs = aggErr?.errors || [aggErr];
+      for (const e of errs) {
+        const code = e?.status || e?.message || 'ERR';
+        if (e?.model) errorSummary.push(`${e.model}:${code}`);
+        if (e?.status === 401 || e?.status === 403) {
+          return {
+            statusCode: e.status,
+            headers: JSON_HEADERS,
+            body: JSON.stringify({ error: 'API 키 권한을 확인해 주세요.' })
+          };
+        }
       }
+      console.error(`[translate] round ${idx + 1} failed:`, errorSummary.join(', '));
     }
   }
 
-  // 모든 AI 모델이 일시적 혼잡(503/429/타임아웃)일 때 에러 대신 무중단 무료 번역 자동 폴백
-  if (!lastErr || (lastErr.status !== 401 && lastErr.status !== 403)) {
-    try {
-      const fallbackResult = await fallbackFreeTranslate(koreanText);
-      return {
-        statusCode: 200,
-        headers: JSON_HEADERS,
-        body: JSON.stringify(fallbackResult)
-      };
-    } catch (fbErr) {
-      console.error('[translate] fallback failed:', fbErr.message);
-    }
-  }
-
-  const status = lastErr?.status || 503;
   return {
-    statusCode: status,
+    statusCode: 503,
     headers: JSON_HEADERS,
     body: JSON.stringify({
-      error: `잠시 연결이 혼잡해요 (${status}). 5초 뒤에 다시 한 번 눌러주세요.`
+      error: '지금 AI 선생님이 잠시 바빠요. 3초 뒤에 [영어 회화로 바꾸기]를 한 번 더 눌러주세요!'
     })
   };
 }
