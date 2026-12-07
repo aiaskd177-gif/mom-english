@@ -45,8 +45,8 @@ export function renderBookHtml(phrases, options) {
       .map((p, idx) => {
         const check = includeCheck ? '☐ ' : '';
         const pronHtml =
-          includePron && p.koreanPronunciation
-            ? `<div class="handbook-pron">[${escapeHtml(p.koreanPronunciation)}]</div>`
+          includePron && p.ipa
+            ? `<div class="handbook-pron">${escapeHtml(p.ipa)}</div>`
             : '';
         const tipHtml =
           includeTips && (p.phonetic || p.memo)
@@ -91,8 +91,8 @@ export function renderBookHtml(phrases, options) {
       .map((p, idx) => {
         const check = includeCheck ? '☐ ' : '';
         const pronHtml =
-          includePron && p.koreanPronunciation
-            ? `<div class="large-card-pron">발음: ${escapeHtml(p.koreanPronunciation)}</div>`
+          includePron && p.ipa
+            ? `<div class="large-card-pron">${escapeHtml(p.ipa)}</div>`
             : '';
         const tipText = [p.phonetic, p.memo].filter(Boolean).join(' · ');
         const tipHtml =
@@ -127,8 +127,8 @@ export function renderBookHtml(phrases, options) {
         .map((p) => {
           const check = includeCheck ? '☐ ' : '';
           const pronHtml =
-            includePron && p.koreanPronunciation
-              ? `<div class="handbook-pron">🗣️ ${escapeHtml(p.koreanPronunciation)}</div>`
+            includePron && p.ipa
+              ? `<div class="handbook-pron">${escapeHtml(p.ipa)}</div>`
               : '';
           const tipParts = [];
           if (p.phonetic) tipParts.push(p.phonetic);
@@ -196,8 +196,8 @@ export function buildPlainText(phrases, options) {
       const check = includeCheck ? '[ ] ' : '';
       lines.push(`${check}${num}. ${p.korean}`);
       lines.push(`    -> ${p.english}`);
-      if (includePron && p.koreanPronunciation) {
-        lines.push(`    발음: ${p.koreanPronunciation}`);
+      if (includePron && p.ipa) {
+        lines.push(`    IPA: ${p.ipa}`);
       }
       if (includeTips) {
         if (p.phonetic) lines.push(`    팁: ${p.phonetic}`);

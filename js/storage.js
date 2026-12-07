@@ -5,11 +5,12 @@ const SEEDED_KEY = 'mom_english_seeded_v1';
 export const DEFAULT_SETTINGS = {
   apiKey: '',
   model: 'gemini-2.5-flash',
+  aiVoice: 'Kore', // Gemini 원어민 AI 목소리 (Kore | Aoede | Charon | Puck)
   voiceURI: '',
   rate: 0.95,
-  slowRate: 0.7,
+  slowRate: 0.72,
   fontSize: 'normal', // normal | large | xlarge
-  showPronunciation: true,
+  showIpa: false,
   appTitle: '엄마의 영어노트',
   bookTitle: '엄마의 나만의 영어 회화 노트',
   bookSubtitle: '매일 한 문장씩 쌓아 올린 소중한 기록'
@@ -20,8 +21,8 @@ const INITIAL_SAMPLE_PHRASES = [
     id: 'sample-1',
     korean: '죄송한데, 조금 천천히 말씀해 주실래요?',
     english: 'Excuse me, could you speak a little more slowly?',
-    koreanPronunciation: '익스큐즈 미, 쿠쥬 스핔 어 리틀 모어 슬로울리?',
-    phonetic: 'could you는 이어서 "쿠쥬"처럼 부드럽게 발음하면 자연스러워요.',
+    ipa: '/ɪkˈskjuːz miː, kʊd juː spiːk ə ˈlɪtəl mɔːr ˈsloʊli/',
+    phonetic: 'could you를 끊지 않고 자연스럽게 연음해서 말하고, slowly에 강세를 두어 끝을 살짝 올려주세요.',
     literalMeaning: '실례합니다, 조금 더 천천히 말씀해 주실 수 있나요?',
     keyWords: ['Excuse me (실례합니다)', 'slowly (천천히)'],
     alternatives: [
@@ -38,8 +39,8 @@ const INITIAL_SAMPLE_PHRASES = [
     id: 'sample-2',
     korean: '이거 포장해 주실 수 있나요?',
     english: 'Could I get this to go, please?',
-    koreanPronunciation: '쿠다이 겟 디스 투 고, 플리즈?',
-    phonetic: '미국·캐나다에서는 포장을 "to go(투 고)"라고 해요.',
+    ipa: '/kʊd aɪ ɡɛt ðɪs tə ɡoʊ, pliːz/',
+    phonetic: '미국·캐나다에서는 포장을 "to go"라고 해요. Could I를 한 덩어리처럼 이어 말하면 자연스러워요.',
     literalMeaning: '이것을 가져가는 걸로 받을 수 있을까요?',
     keyWords: ['to go (포장/테이크아웃)', 'please (부탁해요)'],
     alternatives: [
@@ -56,8 +57,8 @@ const INITIAL_SAMPLE_PHRASES = [
     id: 'sample-3',
     korean: '화장실이 어디에 있나요?',
     english: 'Excuse me, where is the restroom?',
-    koreanPronunciation: '익스큐즈 미, 웨어 이즈 더 레스트룸?',
-    phonetic: '미국에서는 toilet보다 restroom(레스트룸)이 훨씬 공손해요.',
+    ipa: '/ɪkˈskjuːz miː, wɛər ɪz ðə ˈrɛstruːm/',
+    phonetic: '미국에서는 toilet보다 restroom이 훨씬 공손해요. restroom의 첫 음절 rest에 강세를 주세요.',
     literalMeaning: '실례합니다, 화장실이 어디 있나요?',
     keyWords: ['where is (~이 어디인가요)', 'restroom (화장실)'],
     alternatives: [
@@ -73,9 +74,9 @@ const INITIAL_SAMPLE_PHRASES = [
   {
     id: 'sample-4',
     korean: '이거 얼마예요? 카드로 계산할게요.',
-    english: 'How much is this? I will pay by card.',
-    koreanPronunciation: '하우 머치 이즈 디스? 아일 페이 바이 카드.',
-    phonetic: 'I will은 줄여서 "아일(I’ll)"로 말하면 훨씬 자연스러워요.',
+    english: "How much is this? I'll pay by card.",
+    ipa: '/haʊ mʌtʃ ɪz ðɪs? aɪl peɪ baɪ kɑːrd/',
+    phonetic: "much와 card에 분명하게 강세를 두고, I'll은 가볍게 이어서 말하면 원어민 리듬이 살아요.",
     literalMeaning: '이것 얼마인가요? 카드로 지불할게요.',
     keyWords: ['How much (얼마)', 'pay by card (카드로 결제하다)'],
     alternatives: [
@@ -92,8 +93,8 @@ const INITIAL_SAMPLE_PHRASES = [
     id: 'sample-5',
     korean: '오늘 날씨가 정말 좋네요!',
     english: 'The weather is so nice today!',
-    koreanPronunciation: '더 웨더 이즈 소 나이스 투데이!',
-    phonetic: 'nice에 살짝 힘을 주고 밝게 말하면 좋아요.',
+    ipa: '/ðə ˈwɛðər ɪz soʊ naɪs təˈdeɪ/',
+    phonetic: 'so nice를 밝고 길게 강조해서 말하면 기분 좋은 감정이 잘 전달돼요.',
     literalMeaning: '오늘 날씨가 정말 좋네요!',
     keyWords: ['weather (날씨)', 'today (오늘)'],
     alternatives: [
@@ -110,8 +111,8 @@ const INITIAL_SAMPLE_PHRASES = [
     id: 'sample-6',
     korean: '도와주셔서 정말 감사합니다.',
     english: 'Thank you so much for your help.',
-    koreanPronunciation: '땡큐 소 머치 포 유어 헬프.',
-    phonetic: 'so much를 천천히 또렷하게 말하면 진심이 잘 전해져요.',
+    ipa: '/θæŋk juː soʊ mʌtʃ fɔːr jʊr hɛlp/',
+    phonetic: 'Thank의 th는 혀끝을 윗니 사이에 살짝 대고 바람을 빼며 발음하고, so much를 힘주어 말하세요.',
     literalMeaning: '당신의 도움에 정말 많이 감사드립니다.',
     keyWords: ['so much (정말 많이)', 'help (도움)'],
     alternatives: [
@@ -172,7 +173,7 @@ export function createPhrase(data) {
     id: 'p-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
     korean: (data.korean || '').trim(),
     english: (data.english || '').trim(),
-    koreanPronunciation: (data.koreanPronunciation || '').trim(),
+    ipa: (data.ipa || '').trim(),
     phonetic: (data.phonetic || '').trim(),
     literalMeaning: (data.literalMeaning || '').trim(),
     keyWords: Array.isArray(data.keyWords) ? data.keyWords : [],
@@ -205,11 +206,10 @@ export function deletePhrase(id) {
 
 export function buildBackupPayload() {
   const settings = loadSettings();
-  // API 키는 보안상 백업 파일에 포함하지 않음
   const safeSettings = { ...settings, apiKey: '' };
   return {
     app: 'mom-english-note',
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     settings: safeSettings,
     phrases: loadPhrases()
@@ -238,7 +238,7 @@ export function importBackupPayload(jsonText) {
         id: item.id || 'imp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
         korean: (item.korean || '').trim(),
         english: (item.english || '').trim(),
-        koreanPronunciation: (item.koreanPronunciation || '').trim(),
+        ipa: (item.ipa || '').trim(),
         phonetic: (item.phonetic || '').trim(),
         literalMeaning: (item.literalMeaning || '').trim(),
         keyWords: Array.isArray(item.keyWords) ? item.keyWords : [],

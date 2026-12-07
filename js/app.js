@@ -205,8 +205,8 @@ function renderTranslationResult(res) {
   $('result-english').textContent = res.english;
 
   const pronEl = $('result-pronunciation');
-  if (state.settings.showPronunciation && res.koreanPronunciation) {
-    pronEl.textContent = `🗣️ ${res.koreanPronunciation}`;
+  if (state.settings.showIpa && res.ipa) {
+    pronEl.textContent = res.ipa;
     pronEl.classList.remove('hidden');
   } else {
     pronEl.classList.add('hidden');
@@ -260,8 +260,17 @@ function renderTranslationResult(res) {
 
 function speakEnglish(text, slow = false) {
   if (!text) return;
-  const rate = slow ? state.settings.slowRate || 0.7 : state.settings.rate || 0.95;
-  speakText(text, { lang: 'en-US', rate, voiceURI: state.settings.voiceURI });
+  const rate = slow ? state.settings.slowRate || 0.72 : state.settings.rate || 0.95;
+  speakText(text, {
+    lang: 'en-US',
+    rate,
+    voiceURI: state.settings.voiceURI,
+    aiVoice: state.settings.aiVoice || 'Kore',
+    useNativeAi: true,
+    onLoadingChange: (loading) => {
+      if (loading) showToast('🔊 원어민 발음을 불러오고 있어요...');
+    }
+  });
 }
 
 function saveCurrentResult() {
@@ -329,8 +338,8 @@ function renderNotebook() {
     .map((p) => {
       const isPlaying = state.playingPhraseId === p.id;
       const pronHtml =
-        state.settings.showPronunciation && p.koreanPronunciation
-          ? `<div class="phrase-pron">🗣️ ${escapeHtml(p.koreanPronunciation)}</div>`
+        state.settings.showIpa && p.ipa
+          ? `<div class="phrase-pron">${escapeHtml(p.ipa)}</div>`
           : '';
       const noteText = [p.phonetic, p.memo ? `메모: ${p.memo}` : ''].filter(Boolean).join(' · ');
       const noteHtml = noteText ? `<div class="phrase-meta-note">💡 ${escapeHtml(noteText)}</div>` : '';
@@ -407,7 +416,7 @@ function openEditModal(phrase = null) {
   $('edit-id').value = phrase ? phrase.id : '';
   $('edit-korean').value = phrase ? phrase.korean : '';
   $('edit-english').value = phrase ? phrase.english : '';
-  $('edit-pron').value = phrase ? phrase.koreanPronunciation || '' : '';
+  $('edit-pron').value = phrase ? phrase.ipa || '' : '';
   $('edit-phonetic').value = phrase ? phrase.phonetic || '' : '';
   $('edit-category').value = phrase ? phrase.category || '인사/일상' : '인사/일상';
   $('edit-memo').value = phrase ? phrase.memo || '' : '';
@@ -425,7 +434,7 @@ function saveEditModal() {
   const payload = {
     korean,
     english,
-    koreanPronunciation: $('edit-pron').value.trim(),
+    ipa: $('edit-pron').value.trim(),
     phonetic: $('edit-phonetic').value.trim(),
     category: $('edit-category').value,
     memo: $('edit-memo').value.trim()
@@ -528,8 +537,8 @@ function renderQuizQuestion() {
     $('qf-korean').textContent = item.korean;
     $('qf-english').textContent = item.english;
     const pron = $('qf-pron');
-    if (state.settings.showPronunciation && item.koreanPronunciation) {
-      pron.textContent = `🗣️ ${item.koreanPronunciation}`;
+    if (state.settings.showIpa && item.ipa) {
+      pron.textContent = item.ipa;
       pron.classList.remove('hidden');
     } else {
       pron.classList.add('hidden');
@@ -600,8 +609,8 @@ function gradeVoiceAnswer(spokenText) {
     .join(' ');
 
   const pronEl = $('qv-answer-pron');
-  if (state.settings.showPronunciation && item.koreanPronunciation) {
-    pronEl.textContent = `🗣️ ${item.koreanPronunciation}`;
+  if (state.settings.showIpa && item.ipa) {
+    pronEl.textContent = item.ipa;
     pronEl.classList.remove('hidden');
   } else {
     pronEl.classList.add('hidden');
@@ -626,8 +635,8 @@ function handleListeningChoice(choiceId, btnEl) {
   $('ql-result-msg').textContent = isCorrect ? '🎉 정답이에요! 잘 들으셨어요!' : '아쉬워요! 정답 문장을 확인해 보세요.';
   $('ql-english-reveal').textContent = item.english;
   const pronEl = $('ql-pron-reveal');
-  if (state.settings.showPronunciation && item.koreanPronunciation) {
-    pronEl.textContent = `🗣️ ${item.koreanPronunciation}`;
+  if (state.settings.showIpa && item.ipa) {
+    pronEl.textContent = item.ipa;
     pronEl.classList.remove('hidden');
   } else {
     pronEl.classList.add('hidden');
@@ -748,11 +757,12 @@ function openSettingsModal() {
   const s = state.settings;
   $('setting-api-key').value = s.apiKey || '';
   $('setting-model').value = s.model || 'gemini-2.5-flash';
+  $('setting-ai-voice').value = s.aiVoice || 'Kore';
   $('setting-rate').value = s.rate || 0.95;
   $('rate-val').textContent = s.rate || 0.95;
-  $('setting-slow-rate').value = s.slowRate || 0.7;
-  $('slow-rate-val').textContent = s.slowRate || 0.7;
-  $('setting-show-pron').checked = s.showPronunciation !== false;
+  $('setting-slow-rate').value = s.slowRate || 0.72;
+  $('slow-rate-val').textContent = s.slowRate || 0.72;
+  $('setting-show-pron').checked = Boolean(s.showIpa);
   $('setting-app-title').value = s.appTitle || '엄마의 영어노트';
   $('api-test-result').textContent = '';
   populateVoiceSelect(loadVoices());
@@ -763,10 +773,11 @@ function saveSettingsFromModal() {
   state.settings = saveSettings({
     apiKey: $('setting-api-key').value.trim(),
     model: $('setting-model').value,
+    aiVoice: $('setting-ai-voice').value,
     voiceURI: $('setting-voice').value,
     rate: Number($('setting-rate').value),
     slowRate: Number($('setting-slow-rate').value),
-    showPronunciation: $('setting-show-pron').checked,
+    showIpa: $('setting-show-pron').checked,
     appTitle: $('setting-app-title').value.trim() || '엄마의 영어노트'
   });
   applySettingsToUI();

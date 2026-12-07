@@ -17,8 +17,8 @@ const BUILTIN_DICTIONARY = [
     keys: ['천천히 말씀', '천천히 말해', '너무 빨라'],
     result: {
       english: 'Excuse me, could you speak a little more slowly?',
-      koreanPronunciation: '익스큐즈 미, 쿠쥬 스핔 어 리틀 모어 슬로울리?',
-      phonetic: 'could you는 이어서 "쿠쥬"처럼 부드럽게 발음해 보세요.',
+      ipa: '/ɪkˈskjuːz miː, kʊd juː spiːk ə ˈlɪtəl mɔːr ˈsloʊli/',
+      phonetic: 'could you를 끊지 않고 자연스럽게 연음해서 말하고, slowly에 강세를 두세요.',
       literalMeaning: '실례지만 조금 더 천천히 말씀해 주실 수 있을까요?',
       keyWords: ['Excuse me (실례합니다)', 'a little more slowly (조금 더 천천히)'],
       alternatives: [
@@ -32,8 +32,8 @@ const BUILTIN_DICTIONARY = [
     keys: ['포장해', '테이크아웃', '싸주'],
     result: {
       english: 'Could I get this to go, please?',
-      koreanPronunciation: '쿠다이 겟 디스 투 고, 플리즈?',
-      phonetic: '해외 식당·카페에서 포장은 "to go(투 고)"라고 하면 바로 통해요.',
+      ipa: '/kʊd aɪ ɡɛt ðɪs tə ɡoʊ, pliːz/',
+      phonetic: '미국·캐나다 식당·카페에서는 포장을 "to go"라고 말하면 바로 통해요.',
       literalMeaning: '이걸 가져가는 걸로 받을 수 있을까요?',
       keyWords: ['get this (이걸 받다)', 'to go (포장)'],
       alternatives: [
@@ -47,8 +47,8 @@ const BUILTIN_DICTIONARY = [
     keys: ['화장실', '변소'],
     result: {
       english: 'Excuse me, where is the restroom?',
-      koreanPronunciation: '익스큐즈 미, 웨어 이즈 더 레스트룸?',
-      phonetic: 'restroom의 r 발음은 혀를 살짝 말아 "웨스트룸"에 가깝게 읽어보세요.',
+      ipa: '/ɪkˈskjuːz miː, wɛər ɪz ðə ˈrɛstruːm/',
+      phonetic: 'restroom의 첫 음절 rest에 강세를 두고 부드럽게 질문 억양으로 말해보세요.',
       literalMeaning: '실례합니다, 화장실이 어디에 있나요?',
       keyWords: ['where is (~이 어디인가요)', 'restroom (화장실)'],
       alternatives: [
@@ -62,8 +62,8 @@ const BUILTIN_DICTIONARY = [
     keys: ['얼마예요', '얼마에요', '카드'],
     result: {
       english: "How much is this? I'll pay by card.",
-      koreanPronunciation: '하우 머치 이즈 디스? 아일 페이 바이 카드.',
-      phonetic: "I'll은 '아일'로 가볍게 읽고 card의 r을 부드럽게 굴려주세요.",
+      ipa: '/haʊ mʌtʃ ɪz ðɪs? aɪl peɪ baɪ kɑːrd/',
+      phonetic: "much와 card에 강세를 두고, I'll을 가볍게 이어서 말하면 자연스러워요.",
       literalMeaning: '이거 얼마인가요? 카드로 계산할게요.',
       keyWords: ['How much (얼마)', 'pay by card (카드로 계산하다)'],
       alternatives: [
@@ -77,8 +77,8 @@ const BUILTIN_DICTIONARY = [
     keys: ['날씨', '좋네요', '화창'],
     result: {
       english: 'The weather is so nice today!',
-      koreanPronunciation: '더 웨더 이즈 소 나이스 투데이!',
-      phonetic: 'so nice를 조금 길게 늘여 말하면 기분 좋은 느낌이 살아요.',
+      ipa: '/ðə ˈwɛðər ɪz soʊ naɪs təˈdeɪ/',
+      phonetic: 'so nice를 조금 길게 강조해서 밝게 말하면 기분 좋은 느낌이 살아요.',
       literalMeaning: '오늘 날씨가 정말 좋네요!',
       keyWords: ['weather (날씨)', 'nice (좋은)'],
       alternatives: [
@@ -154,7 +154,8 @@ function sanitizeCategory(cat) {
 }
 
 export async function translateWithGemini(koreanText, apiKey, model = 'gemini-2.5-flash') {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+  const key = apiKey.trim();
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
   const prompt = `당신은 한국의 어머니(초급~중급 성인 학습자)를 따뜻하고 쉽게 가르치는 영어 회화 선생님입니다.
 사용자가 한국어로 말한 아래 문장을 원어민이 실제 일상 회화에서 가장 자연스럽게 쓰는 영어 문장으로 바꿔 주세요.
@@ -165,8 +166,8 @@ export async function translateWithGemini(koreanText, apiKey, model = 'gemini-2.
 반드시 아래 JSON 형식으로만 답하세요:
 {
   "english": "가장 자연스러운 실전 회화 영어 문장 1개",
-  "koreanPronunciation": "영어를 읽기 편하도록 자연스러운 한글 발음 표기 (예: 익스큐즈 미, 쿠쥬...)",
-  "phonetic": "어머니가 따라 읽기 좋은 발음·강세 팁 1문장 (따뜻한 존댓말)",
+  "ipa": "원어민 미국 영어 발음 기호 (예: /wʌt ʃʊd wi hæv fɔːr ˈdɪnər/)",
+  "phonetic": "한글로 소리 적지 말고, 원어민처럼 자연스럽게 말하는 연음·강세·억양 팁 1문장 (따뜻한 존댓말)",
   "literalMeaning": "문장 구조나 직역 뉘앙스를 쉽게 풀어쓴 한 줄 설명",
   "keyWords": ["핵심단어1 (한글뜻)", "핵심단어2 (한글뜻)"],
   "alternatives": [
@@ -178,7 +179,10 @@ export async function translateWithGemini(koreanText, apiKey, model = 'gemini-2.
 
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': key
+    },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: {
@@ -213,7 +217,7 @@ export async function translateWithGemini(koreanText, apiKey, model = 'gemini-2.
   return {
     korean: koreanText,
     english: (parsed.english || '').trim(),
-    koreanPronunciation: (parsed.koreanPronunciation || '').trim(),
+    ipa: (parsed.ipa || '').trim(),
     phonetic: (parsed.phonetic || '').trim(),
     literalMeaning: (parsed.literalMeaning || '').trim(),
     keyWords: Array.isArray(parsed.keyWords) ? parsed.keyWords.slice(0, 4) : [],
