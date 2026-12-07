@@ -36,8 +36,8 @@ function buildPrompt(koreanText) {
 반드시 아래 JSON 형식으로만 답하세요:
 {
   "english": "가장 자연스러운 실전 회화 영어 문장 1개",
-  "koreanPronunciation": "영어를 읽기 편하도록 자연스러운 한글 발음 표기 (예: 익스큐즈 미, 쿠쥬...)",
-  "phonetic": "어머니가 따라 읽기 좋은 발음·강세 팁 1문장 (따뜻한 존댓말)",
+  "ipa": "원어민 미국 영어 발음 기호 (예: /wʌt ʃʊd wi hæv fɔːr ˈdɪnər təˈnaɪt/)",
+  "phonetic": "한글로 소리 적지 말고, 원어민처럼 자연스럽게 말하는 연음·강세·억양 팁 1문장 (따뜻한 존댓말)",
   "literalMeaning": "문장 구조나 직역 뉘앙스를 쉽게 풀어쓴 한 줄 설명",
   "keyWords": ["핵심단어1 (한글뜻)", "핵심단어2 (한글뜻)"],
   "alternatives": [
@@ -49,6 +49,7 @@ function buildPrompt(koreanText) {
 }
 
 async function discoverAvailableModels(apiKey) {
+  // 10분간 모델 목록 캐시
   if (cachedModelList && Date.now() - cachedListTime < 10 * 60 * 1000) {
     return cachedModelList;
   }
@@ -75,6 +76,7 @@ async function discoverAvailableModels(apiKey) {
         !name.includes('computer-use')
     );
 
+  // 정식 flash 우선 -> flash-lite -> latest -> pro 순으로 다양하게 배치
   names.sort((a, b) => {
     const score = (n) => {
       let s = 0;
@@ -89,6 +91,7 @@ async function discoverAvailableModels(apiKey) {
     return score(b) - score(a);
   });
 
+  // 같은 계열(lite 등)이 몰려서 동시에 503 나지 않도록 비-lite와 lite를 섞어서 상위 후보 구성
   const nonLite = names.filter((n) => !n.includes('lite'));
   const lite = names.filter((n) => n.includes('lite'));
   const mixed = [];
@@ -139,6 +142,7 @@ async function callGemini(koreanText, apiKey, model) {
 
   const data = await response.json();
   const parts = data?.candidates?.[0]?.content?.parts || [];
+  // thinking 파트가 있을 경우 최종 텍스트 파트 선택
   const textPart = [...parts].reverse().find((p) => typeof p.text === 'string' && !p.thought) || parts[0];
   const rawText = textPart?.text || '';
   const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
@@ -147,7 +151,7 @@ async function callGemini(koreanText, apiKey, model) {
   return {
     korean: koreanText,
     english: (parsed.english || '').trim(),
-    koreanPronunciation: (parsed.koreanPronunciation || '').trim(),
+    ipa: (parsed.ipa || '').trim(),
     phonetic: (parsed.phonetic || '').trim(),
     literalMeaning: (parsed.literalMeaning || '').trim(),
     keyWords: Array.isArray(parsed.keyWords) ? parsed.keyWords.slice(0, 4) : [],
@@ -213,6 +217,7 @@ export async function handler(event) {
   let lastErr = null;
 
   for (const model of candidates) {
+    // 전체 함수 타임아웃(30초) 방지: 22초 경과 시 루프 중단
     if (Date.now() - startTime > 22000) break;
     try {
       const result = await callGemini(koreanText, apiKey, model);
