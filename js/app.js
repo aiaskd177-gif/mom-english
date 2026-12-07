@@ -266,7 +266,32 @@ function renderTranslationResult(res) {
   $('result-card').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
-function speakEnglish(text, slow = false) {
+let activeTtsLoadCount = 0;
+
+function setTtsLoadingUI(loading, triggerBtn = null) {
+  const pill = $('tts-loading-pill');
+  if (loading) {
+    activeTtsLoadCount++;
+    pill.classList.remove('hidden');
+    if (triggerBtn && !triggerBtn.dataset.origHtml) {
+      triggerBtn.dataset.origHtml = triggerBtn.innerHTML;
+      triggerBtn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span> 불러오는 중...';
+      triggerBtn.disabled = true;
+    }
+  } else {
+    activeTtsLoadCount = Math.max(0, activeTtsLoadCount - 1);
+    if (activeTtsLoadCount === 0) {
+      pill.classList.add('hidden');
+    }
+    if (triggerBtn && triggerBtn.dataset.origHtml) {
+      triggerBtn.innerHTML = triggerBtn.dataset.origHtml;
+      delete triggerBtn.dataset.origHtml;
+      triggerBtn.disabled = false;
+    }
+  }
+}
+
+function speakEnglish(text, slow = false, triggerBtn = null) {
   if (!text) return;
   const rate = slow ? state.settings.slowRate || 0.72 : state.settings.rate || 0.95;
   speakText(text, {
@@ -275,9 +300,7 @@ function speakEnglish(text, slow = false) {
     voiceURI: state.settings.voiceURI,
     aiVoice: state.settings.aiVoice || 'Kore',
     useNativeAi: true,
-    onLoadingChange: (loading) => {
-      if (loading) showToast('🔊 원어민 발음을 불러오고 있어요...');
-    }
+    onLoadingChange: (loading) => setTtsLoadingUI(loading, triggerBtn)
   });
 }
 
@@ -939,17 +962,17 @@ function bindEvents() {
     });
   });
 
-  $('btn-speak-normal').addEventListener('click', () => {
-    if (state.currentResult) speakEnglish(state.currentResult.english, false);
+  $('btn-speak-normal').addEventListener('click', (e) => {
+    if (state.currentResult) speakEnglish(state.currentResult.english, false, e.currentTarget);
   });
-  $('btn-speak-slow').addEventListener('click', () => {
-    if (state.currentResult) speakEnglish(state.currentResult.english, true);
+  $('btn-speak-slow').addEventListener('click', (e) => {
+    if (state.currentResult) speakEnglish(state.currentResult.english, true, e.currentTarget);
   });
   $('result-alternatives').addEventListener('click', (e) => {
     const speakBtn = e.target.closest('[data-alt-speak]');
     if (speakBtn && state.currentResult) {
       const alt = state.currentResult.alternatives?.[Number(speakBtn.dataset.altSpeak)];
-      if (alt) speakEnglish(alt.english, false);
+      if (alt) speakEnglish(alt.english, false, speakBtn);
       return;
     }
     const saveBtn = e.target.closest('[data-alt-save]');
@@ -994,9 +1017,9 @@ function bindEvents() {
 
     const action = btn.dataset.action;
     if (action === 'speak') {
-      speakEnglish(item.english, false);
+      speakEnglish(item.english, false, btn);
     } else if (action === 'slow') {
-      speakEnglish(item.english, true);
+      speakEnglish(item.english, true, btn);
     } else if (action === 'fav') {
       updatePhrase(id, { favorite: !item.favorite });
       renderNotebook();
@@ -1040,9 +1063,9 @@ function bindEvents() {
     $('qv-hint-text').textContent = `💡 힌트: "${hint}"`;
     $('qv-hint-text').classList.remove('hidden');
   });
-  $('btn-qv-peek-audio').addEventListener('click', () => {
+  $('btn-qv-peek-audio').addEventListener('click', (e) => {
     const item = currentQuizItem();
-    if (item) speakEnglish(item.english, true);
+    if (item) speakEnglish(item.english, true, e.currentTarget);
   });
   $('btn-qv-typing-check').addEventListener('click', () => {
     const val = $('qv-typing-input').value.trim();
@@ -1055,13 +1078,13 @@ function bindEvents() {
   $('qv-typing-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') $('btn-qv-typing-check').click();
   });
-  $('btn-qv-listen').addEventListener('click', () => {
+  $('btn-qv-listen').addEventListener('click', (e) => {
     const item = currentQuizItem();
-    if (item) speakEnglish(item.english, false);
+    if (item) speakEnglish(item.english, false, e.currentTarget);
   });
-  $('btn-qv-listen-slow').addEventListener('click', () => {
+  $('btn-qv-listen-slow').addEventListener('click', (e) => {
     const item = currentQuizItem();
-    if (item) speakEnglish(item.english, true);
+    if (item) speakEnglish(item.english, true, e.currentTarget);
   });
   $('btn-qv-retry').addEventListener('click', () => {
     $('qv-feedback').classList.add('hidden');
@@ -1069,13 +1092,13 @@ function bindEvents() {
   });
 
   // 듣기 시험
-  $('btn-ql-play').addEventListener('click', () => {
+  $('btn-ql-play').addEventListener('click', (e) => {
     const item = currentQuizItem();
-    if (item) speakEnglish(item.english, false);
+    if (item) speakEnglish(item.english, false, e.currentTarget);
   });
-  $('btn-ql-slow').addEventListener('click', () => {
+  $('btn-ql-slow').addEventListener('click', (e) => {
     const item = currentQuizItem();
-    if (item) speakEnglish(item.english, true);
+    if (item) speakEnglish(item.english, true, e.currentTarget);
   });
   $('ql-options').addEventListener('click', (e) => {
     const btn = e.target.closest('.option-choice-btn');
@@ -1090,13 +1113,13 @@ function bindEvents() {
     $('qf-judge-row').classList.remove('hidden');
     if (item) speakEnglish(item.english, false);
   });
-  $('btn-qf-play').addEventListener('click', () => {
+  $('btn-qf-play').addEventListener('click', (e) => {
     const item = currentQuizItem();
-    if (item) speakEnglish(item.english, false);
+    if (item) speakEnglish(item.english, false, e.currentTarget);
   });
-  $('btn-qf-slow').addEventListener('click', () => {
+  $('btn-qf-slow').addEventListener('click', (e) => {
     const item = currentQuizItem();
-    if (item) speakEnglish(item.english, true);
+    if (item) speakEnglish(item.english, true, e.currentTarget);
   });
   $('btn-qf-know').addEventListener('click', () => {
     const item = currentQuizItem();
@@ -1127,7 +1150,7 @@ function bindEvents() {
     const btn = e.target.closest('[data-review-speak]');
     if (!btn) return;
     const entry = state.quiz.results[Number(btn.dataset.reviewSpeak)];
-    if (entry) speakEnglish(entry.item.english, false);
+    if (entry) speakEnglish(entry.item.english, false, btn);
   });
 
   // 책 만들기 탭

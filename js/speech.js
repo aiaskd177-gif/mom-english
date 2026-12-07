@@ -180,16 +180,18 @@ export async function speakText(
 
   // 영어는 먼저 진짜 원어민 AI 음성(/api/tts) 사용
   if (lang.startsWith('en') && useNativeAi) {
+    const cacheKey = `${aiVoice}::${text.trim()}`;
+    const needsFetch = !ttsAudioCache.has(cacheKey);
     try {
-      if (onLoadingChange) onLoadingChange(true);
+      if (needsFetch && onLoadingChange) onLoadingChange(true);
       const url = await fetchNativeAudioUrl(text, aiVoice);
-      if (onLoadingChange) onLoadingChange(false);
-      // 보통 속도는 원어민 원래 속도(1.0), 천천히일 때만 rate 반영
       const playbackRate = rate < 0.85 ? rate : 1.0;
-      const ok = await playAudioUrl(url, playbackRate);
+      const audioPromise = playAudioUrl(url, playbackRate);
+      if (needsFetch && onLoadingChange) onLoadingChange(false);
+      const ok = await audioPromise;
       if (ok) return true;
     } catch {
-      if (onLoadingChange) onLoadingChange(false);
+      if (needsFetch && onLoadingChange) onLoadingChange(false);
     }
   }
 
