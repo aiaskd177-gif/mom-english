@@ -1,6 +1,5 @@
 // Netlify Serverless Function: 브라우저에 API 키를 노출하지 않고 Gemini 회화 변환 수행
-// 최신 Google AI Studio 키(AQ.... 및 AIza...)를 x-goog-api-key 헤더로 호출하며,
-// 사용 가능한 최신 Flash 모델을 자동으로 탐색해 404 오류를 방지합니다.
+// 최신 Google AI Studio 키(AQ.... 및 AIza...) 지원 + thinkingBudget: 0 으로 초고속 1~2초 응답
 
 const VALID_CATEGORIES = [
   '인사/일상',
@@ -49,7 +48,8 @@ function buildPrompt(koreanText) {
 async function discoverAvailableModels(apiKey) {
   const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
     method: 'GET',
-    headers: { 'x-goog-api-key': apiKey }
+    headers: { 'x-goog-api-key': apiKey },
+    signal: AbortSignal.timeout(5000)
   });
   if (!res.ok) return [];
   const data = await res.json();
@@ -62,12 +62,12 @@ async function discoverAvailableModels(apiKey) {
   names.sort((a, b) => {
     const score = (n) => {
       let s = 0;
-      if (n.includes('flash')) s += 20;
-      if (n.includes('lite')) s += 5;
+      if (n.includes('flash-lite')) s += 25;
+      else if (n.includes('flash')) s += 20;
       if (n.includes('latest')) s += 8;
       if (n.includes('2.5')) s += 10;
       if (n.includes('3')) s += 12;
-      if (n.includes('exp') || n.includes('thinking')) s -= 6;
+      if (n.includes('exp') || n.includes('thinking') || n.includes('pro')) s -= 10;
       return s;
     };
     return score(b) - score(a);
@@ -79,6 +79,15 @@ async function callGemini(koreanText, apiKey, model) {
   const cleanModel = String(model).replace(/^models\//, '');
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
 
+  const generationConfig = {
+    temperature: 0.35,
+    maxOutputTokens: 512,
+    responseMimeType: 'application/json'
+  };
+  if (cleanModel.includes('2.5')) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
+
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
@@ -87,11 +96,9 @@ async function callGemini(koreanText, apiKey, model) {
     },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: buildPrompt(koreanText) }] }],
-      generationConfig: {
-        temperature: 0.4,
-        responseMimeType: 'application/json'
-      }
-    })
+      generationConfig
+    }),
+    signal: AbortSignal.timeout(9500)
   });
 
   if (!response.ok) {
@@ -176,13 +183,12 @@ export async function handler(event) {
   const initialCandidates = [
     cachedWorkingModel,
     envModel,
-    body.model,
-    'gemini-2.5-flash',
-    'gemini-flash-latest',
-    'gemini-2.5-flash-lite'
+    'gemini-2.5-flash-lite',
+    'gemini-2.5-flash'
   ].filter(Boolean);
 
   const tried = new Set();
+  const logs = [];
   let lastErr = null;
 
   const tryList = async (list) => {
@@ -195,6 +201,9 @@ export async function handler(event) {
         return result;
       } catch (err) {
         lastErr = err;
+        const code = err.name === 'TimeoutError' ? 'TIMEOUT' : (err.status || err.name);
+        logs.push(`${model}:${code}`);
+        console.error(`[translate] ${model} failed:`, code, err.message);
         if (err.status === 401 || err.status === 403) {
           throw err;
         }
@@ -207,7 +216,7 @@ export async function handler(event) {
     let result = await tryList(initialCandidates);
     if (!result) {
       const discovered = await discoverAvailableModels(apiKey);
-      result = await tryList(discovered.slice(0, 5));
+      result = await tryList(discovered.slice(0, 2));
     }
 
     if (result) {
@@ -221,13 +230,13 @@ export async function handler(event) {
     lastErr = err;
   }
 
-  const status = lastErr?.status || 500;
-  const detail = (lastErr?.message || '').slice(0, 180);
+  const status = lastErr?.status || 504;
+  const detail = (lastErr?.message || '').slice(0, 140);
   return {
     statusCode: status,
     headers: JSON_HEADERS,
     body: JSON.stringify({
-      error: `AI 연결 오류 (${status})${detail ? ': ' + detail : ''}`
+      error: `AI 연결 오류 (${status}) [${logs.join(', ')}]${detail ? ': ' + detail : ''}`
     })
   };
 }
