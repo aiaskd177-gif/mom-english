@@ -1,0 +1,19 @@
+{
+  "name": "엄마의 영어노트 - 나만의 영어 회화 공부",
+  "short_name": "영어노트",
+  "description": "한국어로 말하면 실전 영어 회화로 바꾸고, 듣고, 시험보고, 나만의 영어 책으로 인쇄하는 가벼운 영어 공부 앱",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#FAF8F5",
+  "theme_color": "#1F4E5F",
+  "lang": "ko",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
