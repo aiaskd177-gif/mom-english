@@ -17,8 +17,8 @@ function buildWavBuffer(pcmBuffer, sampleRate = 24000, channels = 1, bitsPerSamp
   header.writeUInt32LE(36 + dataSize, 4);
   header.write('WAVE', 8);
   header.write('fmt ', 12);
-  header.writeUInt32LE(16, 16); // PCM chunk size
-  header.writeUInt16LE(1, 20); // PCM format
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
   header.writeUInt16LE(channels, 22);
   header.writeUInt32LE(sampleRate, 24);
   header.writeUInt32LE(byteRate, 28);
@@ -52,7 +52,6 @@ async function discoverTtsModels(apiKey) {
     .map((m) => String(m.name || '').replace(/^models\//, ''))
     .filter((name) => name.includes('tts'));
 
-  // flash-tts 우선
   names.sort((a, b) => {
     const score = (n) => {
       let s = 0;
@@ -81,11 +80,7 @@ async function generateAudio(text, apiKey, model, voiceName) {
       contents: [
         {
           role: 'user',
-          parts: [
-            {
-              text: `Read the following English sentence naturally and clearly in standard American English pronunciation. Output only the spoken sentence:\n${text}`
-            }
-          ]
+          parts: [{ text }]
         }
       ],
       generationConfig: {
@@ -194,7 +189,7 @@ export async function handler(event) {
         statusCode: 200,
         headers: {
           'Content-Type': audio.contentType,
-          'Cache-Control': 'public, max-age=86400'
+          'Cache-Control': 'no-store'
         },
         body: audio.buffer.toString('base64'),
         isBase64Encoded: true
