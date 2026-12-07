@@ -135,7 +135,7 @@
           <!-- 발음 듣기 큰 버튼 2개 -->
           <div class="tts-controls">
             <button id="btn-speak-normal" class="btn btn-tts btn-lg" type="button">
-              🔊 영어 발음 듣기
+              🔊 원어민 발음 듣기
             </button>
             <button id="btn-speak-slow" class="btn btn-tts-slow btn-lg" type="button">
               🐢 천천히 듣기
@@ -504,8 +504,8 @@
             <!-- 포함 옵션 -->
             <div class="checkbox-group">
               <label class="check-label">
-                <input id="opt-include-pron" type="checkbox" checked />
-                <span>한글 발음 표기 포함</span>
+                <input id="opt-include-pron" type="checkbox" />
+                <span>원어민 발음 기호(IPA) 포함</span>
               </label>
               <label class="check-label">
                 <input id="opt-include-tips" type="checkbox" checked />
@@ -561,9 +561,18 @@
       <div class="modal-body">
         <!-- 1. 음성 및 화면 설정 -->
         <div class="settings-section">
-          <h3>🔊 영어 발음 및 화면 설정</h3>
+          <h3>🔊 원어민 발음 및 화면 설정</h3>
           <div class="field-block">
-            <label for="setting-voice" class="field-label-sm">영어 목소리 선택</label>
+            <label for="setting-ai-voice" class="field-label-sm">원어민 AI 목소리 선택</label>
+            <select id="setting-ai-voice" class="select-input">
+              <option value="Kore">미국 여성 · 차분하고 또렷한 목소리 (추천)</option>
+              <option value="Aoede">미국 여성 · 밝고 따뜻한 목소리</option>
+              <option value="Charon">미국 남성 · 낮고 차분한 목소리</option>
+              <option value="Puck">미국 남성 · 자연스럽고 친근한 목소리</option>
+            </select>
+          </div>
+          <div class="field-block">
+            <label for="setting-voice" class="field-label-sm">오프라인 예비 기기 목소리</label>
             <select id="setting-voice" class="select-input">
               <option value="">자동 선택 (가장 자연스러운 미국 영어)</option>
             </select>
@@ -574,13 +583,13 @@
               <input id="setting-rate" type="range" min="0.7" max="1.2" step="0.05" value="0.95" />
             </div>
             <div class="save-field flex-1">
-              <label for="setting-slow-rate" class="field-label-sm">천천히 속도 (<span id="slow-rate-val">0.7</span>x)</label>
-              <input id="setting-slow-rate" type="range" min="0.5" max="0.85" step="0.05" value="0.7" />
+              <label for="setting-slow-rate" class="field-label-sm">천천히 속도 (<span id="slow-rate-val">0.72</span>x)</label>
+              <input id="setting-slow-rate" type="range" min="0.5" max="0.85" step="0.05" value="0.72" />
             </div>
           </div>
           <label class="check-label">
-            <input id="setting-show-pron" type="checkbox" checked />
-            <span>화면에 쉬운 한글 발음 표기 항상 보여주기</span>
+            <input id="setting-show-pron" type="checkbox" />
+            <span>화면에 원어민 발음 기호(IPA) 함께 보기</span>
           </label>
           <div class="field-block">
             <label for="setting-app-title" class="field-label-sm">앱 이름 꾸미기</label>
@@ -656,8 +665,8 @@
           <input id="edit-english" type="text" class="text-input-sm" placeholder="예: Can I get a cup of coffee, please?" />
         </div>
         <div class="field-block">
-          <label for="edit-pron" class="field-label-sm">한글 발음 표기 (선택)</label>
-          <input id="edit-pron" type="text" class="text-input-sm" placeholder="예: 캔 아이 겟 어 컵 오브 커피, 플리즈?" />
+          <label for="edit-pron" class="field-label-sm">원어민 발음 기호 (IPA, 선택)</label>
+          <input id="edit-pron" type="text" class="text-input-sm" placeholder="예: /kæn aɪ ɡɛt ə kʌp əv ˈkɔːfi/" />
         </div>
         <div class="field-block">
           <label for="edit-phonetic" class="field-label-sm">발음 팁 / 설명 (선택)</label>

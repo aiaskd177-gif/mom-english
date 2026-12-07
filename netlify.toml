@@ -6,3 +6,8 @@
   from = "/api/translate"
   to = "/.netlify/functions/translate"
   status = 200
+
+[[redirects]]
+  from = "/api/tts"
+  to = "/.netlify/functions/tts"
+  status = 200
