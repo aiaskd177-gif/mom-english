@@ -228,21 +228,29 @@ function renderTranslationResult(res) {
 
   $('result-tips-box').classList.toggle('hidden', !(hasPhonetic || hasMeaning || hasKeywords));
 
-  // 대안 표현
+  // 대안 표현 (듣기 + 개별 저장 버튼)
   const altWrap = $('result-alternatives-wrap');
   const altList = $('result-alternatives');
   if (Array.isArray(res.alternatives) && res.alternatives.length > 0) {
     altList.innerHTML = res.alternatives
-      .map(
-        (alt, i) => `
+      .map((alt, i) => {
+        const alreadySaved = state.phrases.some(
+          (p) => p.english.toLowerCase() === (alt.english || '').trim().toLowerCase()
+        );
+        return `
         <div class="alt-item">
           <div class="alt-text">
             <div class="alt-en">${escapeHtml(alt.english)}</div>
             <div class="alt-note">${escapeHtml(alt.note || '')}</div>
           </div>
-          <button class="btn btn-outline btn-sm" type="button" data-alt-speak="${i}">🔊 듣기</button>
-        </div>`
-      )
+          <div class="alt-actions">
+            <button class="btn btn-outline btn-sm" type="button" data-alt-speak="${i}">🔊 듣기</button>
+            <button class="btn ${alreadySaved ? 'btn-ghost' : 'btn-accent'} btn-sm" type="button" data-alt-save="${i}" ${alreadySaved ? 'disabled' : ''}>
+              ${alreadySaved ? '✓ 저장됨' : '💾 저장'}
+            </button>
+          </div>
+        </div>`;
+      })
       .join('');
     altWrap.classList.remove('hidden');
   } else {
@@ -271,6 +279,49 @@ function speakEnglish(text, slow = false) {
       if (loading) showToast('🔊 원어민 발음을 불러오고 있어요...');
     }
   });
+}
+
+function saveAlternativePhrase(index, btnEl) {
+  if (!state.currentResult) return;
+  const alt = state.currentResult.alternatives?.[index];
+  if (!alt || !alt.english) return;
+
+  const dup = state.phrases.some(
+    (p) => p.english.toLowerCase() === alt.english.trim().toLowerCase()
+  );
+  if (dup) {
+    showToast('이미 내 노트에 저장되어 있는 표현이에요!');
+    if (btnEl) {
+      btnEl.textContent = '✓ 저장됨';
+      btnEl.disabled = true;
+    }
+    return;
+  }
+
+  const userMemo = $('save-memo').value.trim();
+  const combinedMemo = [alt.note, userMemo].filter(Boolean).join(' · ');
+
+  createPhrase({
+    korean: state.currentResult.korean,
+    english: alt.english.trim(),
+    ipa: '',
+    phonetic: alt.note || '',
+    literalMeaning: state.currentResult.literalMeaning || '',
+    keyWords: state.currentResult.keyWords || [],
+    alternatives: [],
+    category: $('save-category').value || state.currentResult.category || '인사/일상',
+    memo: combinedMemo
+  });
+
+  state.phrases = loadPhrases();
+  updateNoteCountBadge();
+  if (btnEl) {
+    btnEl.textContent = '✓ 저장됨';
+    btnEl.classList.remove('btn-accent');
+    btnEl.classList.add('btn-ghost');
+    btnEl.disabled = true;
+  }
+  showToast('비슷한 표현도 내 노트에 저장했어요! 📚');
 }
 
 function saveCurrentResult() {
@@ -895,10 +946,16 @@ function bindEvents() {
     if (state.currentResult) speakEnglish(state.currentResult.english, true);
   });
   $('result-alternatives').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-alt-speak]');
-    if (!btn || !state.currentResult) return;
-    const alt = state.currentResult.alternatives?.[Number(btn.dataset.altSpeak)];
-    if (alt) speakEnglish(alt.english, false);
+    const speakBtn = e.target.closest('[data-alt-speak]');
+    if (speakBtn && state.currentResult) {
+      const alt = state.currentResult.alternatives?.[Number(speakBtn.dataset.altSpeak)];
+      if (alt) speakEnglish(alt.english, false);
+      return;
+    }
+    const saveBtn = e.target.closest('[data-alt-save]');
+    if (saveBtn && state.currentResult) {
+      saveAlternativePhrase(Number(saveBtn.dataset.altSave), saveBtn);
+    }
   });
   $('btn-save-phrase').addEventListener('click', saveCurrentResult);
 
