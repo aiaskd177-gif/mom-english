@@ -1,5 +1,6 @@
 // Netlify Serverless Function: 브라우저에 API 키를 노출하지 않고 Gemini 회화 변환 수행
-// 최신 Google AI Studio 키(AQ.... 및 AIza...) 지원 + thinkingBudget: 0 으로 초고속 1~2초 응답
+// 현재 계정에 활성화된 최신 Gemini 모델을 자동 탐색·캐싱하고,
+// 일시적 혼잡(503/429) 시 다른 정상 모델로 즉시 자동 전환합니다.
 
 const VALID_CATEGORIES = [
   '인사/일상',
@@ -17,6 +18,8 @@ const JSON_HEADERS = {
   'Cache-Control': 'no-store'
 };
 
+let cachedModelList = null;
+let cachedListTime = 0;
 let cachedWorkingModel = null;
 
 function sanitizeCategory(cat) {
@@ -46,6 +49,10 @@ function buildPrompt(koreanText) {
 }
 
 async function discoverAvailableModels(apiKey) {
+  if (cachedModelList && Date.now() - cachedListTime < 10 * 60 * 1000) {
+    return cachedModelList;
+  }
+
   const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
     method: 'GET',
     headers: { 'x-goog-api-key': apiKey },
@@ -54,39 +61,51 @@ async function discoverAvailableModels(apiKey) {
   if (!res.ok) return [];
   const data = await res.json();
   const models = Array.isArray(data.models) ? data.models : [];
+
   const names = models
     .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
     .map((m) => String(m.name || '').replace(/^models\//, ''))
-    .filter((name) => name.includes('gemini') && !name.includes('embedding') && !name.includes('tts') && !name.includes('image'));
+    .filter(
+      (name) =>
+        name.includes('gemini') &&
+        !name.includes('embedding') &&
+        !name.includes('tts') &&
+        !name.includes('image') &&
+        !name.includes('robotics') &&
+        !name.includes('computer-use')
+    );
 
   names.sort((a, b) => {
     const score = (n) => {
       let s = 0;
-      if (n.includes('flash-lite')) s += 25;
-      else if (n.includes('flash')) s += 20;
-      if (n.includes('latest')) s += 8;
-      if (n.includes('2.5')) s += 10;
-      if (n.includes('3')) s += 12;
-      if (n.includes('exp') || n.includes('thinking') || n.includes('pro')) s -= 10;
+      if (n.includes('flash') && !n.includes('lite')) s += 30;
+      else if (n.includes('flash-lite')) s += 24;
+      else if (n.includes('pro')) s += 15;
+      if (!n.includes('preview') && !n.includes('exp')) s += 8;
+      if (n.includes('latest')) s += 6;
+      if (n.includes('thinking') || n.includes('deep')) s -= 15;
       return s;
     };
     return score(b) - score(a);
   });
-  return names;
+
+  const nonLite = names.filter((n) => !n.includes('lite'));
+  const lite = names.filter((n) => n.includes('lite'));
+  const mixed = [];
+  const maxLen = Math.max(nonLite.length, lite.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (nonLite[i]) mixed.push(nonLite[i]);
+    if (lite[i]) mixed.push(lite[i]);
+  }
+
+  cachedModelList = mixed;
+  cachedListTime = Date.now();
+  return mixed;
 }
 
 async function callGemini(koreanText, apiKey, model) {
   const cleanModel = String(model).replace(/^models\//, '');
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
-
-  const generationConfig = {
-    temperature: 0.35,
-    maxOutputTokens: 512,
-    responseMimeType: 'application/json'
-  };
-  if (cleanModel.includes('2.5')) {
-    generationConfig.thinkingConfig = { thinkingBudget: 0 };
-  }
 
   const response = await fetch(endpoint, {
     method: 'POST',
@@ -96,9 +115,13 @@ async function callGemini(koreanText, apiKey, model) {
     },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: buildPrompt(koreanText) }] }],
-      generationConfig
+      generationConfig: {
+        temperature: 0.35,
+        maxOutputTokens: 700,
+        responseMimeType: 'application/json'
+      }
     }),
-    signal: AbortSignal.timeout(9500)
+    signal: AbortSignal.timeout(9000)
   });
 
   if (!response.ok) {
@@ -115,7 +138,9 @@ async function callGemini(koreanText, apiKey, model) {
   }
 
   const data = await response.json();
-  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  const textPart = [...parts].reverse().find((p) => typeof p.text === 'string' && !p.thought) || parts[0];
+  const rawText = textPart?.text || '';
   const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
   const parsed = JSON.parse(cleaned);
 
@@ -180,57 +205,35 @@ export async function handler(event) {
     };
   }
 
-  const initialCandidates = [
-    cachedWorkingModel,
-    envModel,
-    'gemini-2.5-flash-lite',
-    'gemini-2.5-flash'
-  ].filter(Boolean);
+  const startTime = Date.now();
+  const discovered = await discoverAvailableModels(apiKey);
+  const candidates = [...new Set([cachedWorkingModel, envModel, ...discovered].filter(Boolean))].slice(0, 6);
 
-  const tried = new Set();
   const logs = [];
   let lastErr = null;
 
-  const tryList = async (list) => {
-    for (const model of list) {
-      if (tried.has(model)) continue;
-      tried.add(model);
-      try {
-        const result = await callGemini(koreanText, apiKey, model);
-        cachedWorkingModel = model;
-        return result;
-      } catch (err) {
-        lastErr = err;
-        const code = err.name === 'TimeoutError' ? 'TIMEOUT' : (err.status || err.name);
-        logs.push(`${model}:${code}`);
-        console.error(`[translate] ${model} failed:`, code, err.message);
-        if (err.status === 401 || err.status === 403) {
-          throw err;
-        }
-      }
-    }
-    return null;
-  };
-
-  try {
-    let result = await tryList(initialCandidates);
-    if (!result) {
-      const discovered = await discoverAvailableModels(apiKey);
-      result = await tryList(discovered.slice(0, 2));
-    }
-
-    if (result) {
+  for (const model of candidates) {
+    if (Date.now() - startTime > 22000) break;
+    try {
+      const result = await callGemini(koreanText, apiKey, model);
+      cachedWorkingModel = model;
       return {
         statusCode: 200,
         headers: JSON_HEADERS,
         body: JSON.stringify(result)
       };
+    } catch (err) {
+      lastErr = err;
+      const code = err.name === 'TimeoutError' ? 'TIMEOUT' : (err.status || err.name);
+      logs.push(`${model}:${code}`);
+      console.error(`[translate] ${model} failed:`, code, err.message);
+      if (err.status === 401 || err.status === 403) {
+        break;
+      }
     }
-  } catch (err) {
-    lastErr = err;
   }
 
-  const status = lastErr?.status || 504;
+  const status = lastErr?.status || 503;
   const detail = (lastErr?.message || '').slice(0, 140);
   return {
     statusCode: status,
