@@ -1,5 +1,5 @@
 // Netlify Serverless Function: 브라우저에 API 키를 노출하지 않고 Gemini 회화 변환 수행
-// Netlify 대시보드 > Site configuration > Environment variables 에 GEMINI_API_KEY 등록
+// Google AI Studio 키(AIza...)와 Vertex AI Express Mode 키(AQ....)를 모두 자동 지원합니다.
 
 const VALID_CATEGORIES = [
   '인사/일상',
@@ -21,8 +21,17 @@ function sanitizeCategory(cat) {
   return VALID_CATEGORIES.includes(cat) ? cat : '인사/일상';
 }
 
+function buildEndpoint(apiKey, model) {
+  const m = encodeURIComponent(model);
+  const k = encodeURIComponent(apiKey);
+  if (apiKey.startsWith('AQ.')) {
+    return `https://aiplatform.googleapis.com/v1/publishers/google/models/${m}:generateContent?key=${k}`;
+  }
+  return `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${k}`;
+}
+
 async function callGemini(koreanText, apiKey, model) {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const endpoint = buildEndpoint(apiKey, model);
 
   const prompt = `당신은 한국의 어머니(초급~중급 성인 학습자)를 따뜻하고 쉽게 가르치는 영어 회화 선생님입니다.
 사용자가 한국어로 말한 아래 문장을 원어민이 실제 일상 회화에서 가장 자연스럽게 쓰는 영어 문장으로 바꿔 주세요.
@@ -91,7 +100,6 @@ export async function handler(event) {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   const defaultModel = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
 
-  // 상태 확인용 GET 요청: 키 값은 절대 반환하지 않고 준비 여부만 반환
   if (event.httpMethod === 'GET') {
     return {
       statusCode: 200,
@@ -137,37 +145,33 @@ export async function handler(event) {
   }
 
   const primaryModel = body.model || defaultModel;
-  const fallbackModel = primaryModel === 'gemini-2.5-flash' ? 'gemini-2.0-flash' : 'gemini-2.5-flash';
+  const candidateModels = [...new Set([primaryModel, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'])];
 
-  try {
-    const result = await callGemini(koreanText, apiKey, primaryModel);
-    return {
-      statusCode: 200,
-      headers: JSON_HEADERS,
-      body: JSON.stringify(result)
-    };
-  } catch (err) {
-    // 1차 모델 일시 오류 시 예비 모델로 1회 자동 폴백
-    if (err.status === 404 || err.status === 429 || err.status >= 500) {
-      try {
-        const result = await callGemini(koreanText, apiKey, fallbackModel);
-        return {
-          statusCode: 200,
-          headers: JSON_HEADERS,
-          body: JSON.stringify(result)
-        };
-      } catch (err2) {
-        return {
-          statusCode: err2.status || 500,
-          headers: JSON_HEADERS,
-          body: JSON.stringify({ error: '잠시 AI 응답이 늦어지고 있어요. 10초 뒤에 다시 눌러주세요.' })
-        };
+  let lastErr = null;
+  for (const model of candidateModels) {
+    try {
+      const result = await callGemini(koreanText, apiKey, model);
+      return {
+        statusCode: 200,
+        headers: JSON_HEADERS,
+        body: JSON.stringify(result)
+      };
+    } catch (err) {
+      lastErr = err;
+      if (err.status === 401 || err.status === 403) {
+        break;
       }
     }
-    return {
-      statusCode: err.status || 500,
-      headers: JSON_HEADERS,
-      body: JSON.stringify({ error: err.message || '번역 중 오류가 발생했어요.' })
-    };
   }
+
+  return {
+    statusCode: lastErr?.status || 500,
+    headers: JSON_HEADERS,
+    body: JSON.stringify({
+      error:
+        lastErr?.status === 401 || lastErr?.status === 403
+          ? 'API 키 권한을 확인해 주세요.'
+          : `AI 변환 오류 (${lastErr?.status || 500}): 잠시 후 다시 시도해 주세요.`
+    })
+  };
 }
