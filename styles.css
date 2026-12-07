@@ -688,15 +688,24 @@ button {
   background: #FAF8F5;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 10px 12px;
+  padding: 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
 .alt-text {
-  min-width: 0;
+  min-width: 180px;
+  flex: 1;
+}
+
+.alt-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .alt-en {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mom-english-v4';
+const CACHE_NAME = 'mom-english-v5';
 const ASSETS = [
   './',
   './index.html',
